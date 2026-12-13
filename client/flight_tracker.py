@@ -134,6 +134,7 @@ class FlightTracker(QObject):
         self._last_lat: Optional[float] = None
         self._last_lon: Optional[float] = None
         self._touchdown_fpm: Optional[float] = None
+        self._landing_rate_armed = False
 
         self._prev: Optional[Telemetry] = None
         self._landed: bool = False
@@ -188,6 +189,14 @@ class FlightTracker(QObject):
 
         vs = self._update_vertical_speed(tel)
         new_phase = self._compute_phase(tel, vs)
+
+        if (
+            self._landing_rate_armed
+            and self._touchdown_fpm is None
+            and tel.touchdown_fpm is not None
+        ):
+            self._touchdown_fpm = tel.touchdown_fpm
+
         if new_phase != self.phase:
             log.info("Phase: %s → %s", self.phase.value, new_phase.value)
             self.phase = new_phase
@@ -201,10 +210,6 @@ class FlightTracker(QObject):
                 self._distance_flown_nm += d
         self._last_lat = tel.latitude
         self._last_lon = tel.longitude
-
-        # Capture landing rate
-        if tel.touchdown_fpm is not None:
-            self._touchdown_fpm = tel.touchdown_fpm
 
         self._prev = tel
         return self.phase
@@ -391,6 +396,9 @@ class FlightTracker(QObject):
     # ------------------------------------------------------------------
 
     def _on_phase_entered(self, phase: FlightPhase, tel: Telemetry):
+        if phase in (FlightPhase.DESCENT, FlightPhase.APPROACH):
+            self._landing_rate_armed = True
+
         if phase == FlightPhase.TAXI_OUT:
             # Clock and fuel baseline already set by the movement detector in
             # update(). Only reset here if we somehow reach TAXI_OUT before
